@@ -18,6 +18,14 @@ const WAVES := [
     {"scene": "res://scenes/enemy_boss.tscn", "count": 1},
 ]
 const REWARD_COINS := 100
+const HALF := 20.0
+const WALL_PATH := "res://assets/05_ARENA/Wall.glb"
+const PILLAR_PATH := "res://assets/05_ARENA/Pillar.glb"
+const TREE_PATH := "res://assets/05_ARENA/Tree_Shrub.glb"
+const PALM_PATH := "res://assets/07_PROPS/Environment_Palm_Tree_2.glb"
+const BUSH_PATH := "res://assets/07_PROPS/Bush.glb"
+const ROCK_LARGE_PATH := "res://assets/06_NATURE/Rock_Large_A.glb"
+const ROCK_TALL_PATH := "res://assets/06_NATURE/Rock_Tall_D.glb"
 
 var player: Node3D
 var wave_manager
@@ -74,11 +82,7 @@ func _build_world() -> void:
     sun.shadow_enabled = true
     add_child(sun)
 
-    var ground_scene := load(GROUND_PATH) as PackedScene
-    if ground_scene != null:
-        add_child(ground_scene.instantiate())
-    else:
-        push_error("Asset lantai tidak ditemukan: " + GROUND_PATH)
+    _build_decor()
 
     var floor_body := StaticBody3D.new()
     var floor_shape := CollisionShape3D.new()
@@ -262,3 +266,117 @@ func _on_jump_pressed() -> void:
 
 func _on_back_pressed() -> void:
     get_tree().change_scene_to_file(MENU_SCENE)
+
+
+# ---------- Dekorasi dari asset ----------
+# Ukuran tiap asset dibaca dari modelnya sendiri, jadi jarak penempatan menyesuaikan.
+
+func _build_decor() -> void:
+    _build_ground()
+    _build_walls()
+    for pos in [Vector3(-10, 0, -10), Vector3(10, 0, -10), Vector3(-10, 0, 10), Vector3(10, 0, 10)]:
+        _place(PILLAR_PATH, pos, 0.0, true)
+    _place(ROCK_LARGE_PATH, Vector3(-8, 0, 4), 30.0, true)
+    _place(ROCK_TALL_PATH, Vector3(9, 0, -6), 0.0, true)
+    _place(TREE_PATH, Vector3(-14, 0, 0), 0.0, false)
+    _place(TREE_PATH, Vector3(14, 0, 4), 0.0, false)
+    _place(PALM_PATH, Vector3(-13, 0, -13), 0.0, false)
+    _place(PALM_PATH, Vector3(13, 0, 13), 0.0, false)
+    for pos in [Vector3(-5, 0, -16), Vector3(6, 0, 15), Vector3(-16, 0, 8)]:
+        _place(BUSH_PATH, pos, 0.0, false)
+
+
+func _build_ground() -> void:
+    var tile := _measure(GROUND_PATH)
+    if tile.x < 0.5 or tile.z < 0.5:
+        push_error("Asset lantai tidak terbaca: " + GROUND_PATH)
+        return
+    var nx := clampi(int(ceil(2.0 * HALF / tile.x)), 1, 12)
+    var nz := clampi(int(ceil(2.0 * HALF / tile.z)), 1, 12)
+    for ix in range(nx):
+        for iz in range(nz):
+            var px := -HALF + tile.x * (ix + 0.5)
+            var pz := -HALF + tile.z * (iz + 0.5)
+            _place(GROUND_PATH, Vector3(px, 0, pz), 0.0, false)
+
+
+func _build_walls() -> void:
+    var wall := _measure(WALL_PATH)
+    if wall.x < 0.5:
+        return
+    var count := clampi(int(ceil(2.0 * HALF / wall.x)), 1, 30)
+    var step := 2.0 * HALF / count
+    for i in range(count):
+        var t := -HALF + step * (i + 0.5)
+        _place(WALL_PATH, Vector3(t, 0, -HALF), 0.0, true)
+        _place(WALL_PATH, Vector3(t, 0, HALF), 0.0, true)
+        _place(WALL_PATH, Vector3(-HALF, 0, t), 90.0, true)
+        _place(WALL_PATH, Vector3(HALF, 0, t), 90.0, true)
+
+
+# Menempatkan asset: pusat horizontal di pos, dasar menyentuh lantai.
+# Jika collide = true, dibuat StaticBody3D dengan kotak sebesar asset.
+# Mengembalikan ukuran asset di ruangnya sendiri.
+func _place(path: String, pos: Vector3, yaw: float, collide: bool) -> Vector3:
+    var piece := _instance(path)
+    if piece == null:
+        return Vector3.ZERO
+    piece.rotation_degrees.y = yaw
+    add_child(piece)
+
+    var box := _local_aabb(piece)
+    var center := box.get_center()
+    piece.position = pos - piece.basis * Vector3(center.x, box.position.y, center.z)
+
+    if collide and box.size.length() > 0.01:
+        var world_size: Vector3 = piece.basis * box.size
+        var shape := BoxShape3D.new()
+        shape.size = Vector3(absf(world_size.x), absf(world_size.y), absf(world_size.z))
+        var collider := CollisionShape3D.new()
+        collider.shape = shape
+        var body := StaticBody3D.new()
+        body.add_child(collider)
+        add_child(body)
+        body.position = Vector3(pos.x, shape.size.y * 0.5, pos.z)
+    return box.size
+
+
+# Mengukur ukuran asset tanpa meninggalkan sisa di scene.
+func _measure(path: String) -> Vector3:
+    var piece := _instance(path)
+    if piece == null:
+        return Vector3.ZERO
+    add_child(piece)
+    var size := _local_aabb(piece).size
+    piece.queue_free()
+    return size
+
+
+func _instance(path: String) -> Node3D:
+    var packed := load(path) as PackedScene
+    if packed == null:
+        push_warning("Asset tidak ditemukan: " + path)
+        return null
+    return packed.instantiate() as Node3D
+
+
+func _local_aabb(root: Node3D) -> AABB:
+    var result := AABB()
+    var first := true
+    for mi in _mesh_instances(root):
+        var local_box: AABB = (root.global_transform.affine_inverse() * mi.global_transform) * mi.get_aabb()
+        if first:
+            result = local_box
+            first = false
+        else:
+            result = result.merge(local_box)
+    return result
+
+
+func _mesh_instances(node: Node) -> Array:
+    var found := []
+    if node is MeshInstance3D:
+        found.append(node)
+    for child in node.get_children():
+        found.append_array(_mesh_instances(child))
+    return found

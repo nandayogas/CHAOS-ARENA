@@ -53,6 +53,7 @@ func attack() -> void:
     combo_index = (combo_index + 1) % COMBO_DAMAGES.size()
     combo_timer = COMBO_WINDOW
     _hit_in_front(ATTACK_REACH, damage)
+    _play_anim(["Punch", "punch", "SwordSlash"], 0.35)
 
 
 func dodge() -> void:
@@ -61,6 +62,7 @@ func dodge() -> void:
     dodge_cooldown = DODGE_COOLDOWN
     var backward: Vector3 = body.global_transform.basis.z
     body.dash(backward, DODGE_TIME, DODGE_FORCE)
+    _play_anim(["Roll", "roll"], DODGE_TIME + 0.1)
     health.invulnerable = true
     get_tree().create_timer(DODGE_TIME).timeout.connect(_end_invulnerable)
 
@@ -70,6 +72,7 @@ func skill() -> void:
         return
     skill_cooldown = SKILL_COOLDOWN
     _hit_around(SKILL_RADIUS, SKILL_DAMAGE)
+    _play_anim(["SwordSlash", "Punch"], 0.5)
 
 
 func ultimate() -> void:
@@ -77,6 +80,7 @@ func ultimate() -> void:
         return
     ulti_cooldown = ULTI_COOLDOWN
     _hit_around(ULTI_RADIUS, ULTI_DAMAGE)
+    _play_anim(["SwordSlash", "Punch"], 0.6)
 
 
 func _end_invulnerable() -> void:
@@ -99,3 +103,9 @@ func _hit_around(radius: float, damage: float) -> void:
         to_enemy.y = 0.0
         if to_enemy.length() <= radius:
             enemy.take_damage(damage)
+
+
+func _play_anim(names: Array, duration: float) -> void:
+    var driver = body.get_node_or_null("AnimDriver")
+    if driver != null:
+        driver.play_action(names, duration)
