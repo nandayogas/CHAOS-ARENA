@@ -1,9 +1,8 @@
-extends Control
-
-const ARENA_SCENE := "res://scenes/arena.tscn"
+extends "res://scripts/ui/menu_controller.gd"
 
 
 func _ready() -> void:
+	game_scene = "res://scenes/arena.tscn"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
 	var bg := ColorRect.new()
@@ -23,14 +22,15 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 56)
 	box.add_child(title)
 
-	var start_button := Button.new()
-	start_button.text = "MULAI"
-	start_button.custom_minimum_size = Vector2(360, 120)
-	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	start_button.add_theme_font_size_override("font_size", 40)
-	start_button.pressed.connect(_on_start_pressed)
-	box.add_child(start_button)
+	_add_button(box, "PLAY", play_game)
+	_add_button(box, "EXIT", exit_game)
 
 
-func _on_start_pressed() -> void:
-	get_tree().change_scene_to_file(ARENA_SCENE)
+func _add_button(parent: Control, text: String, handler: Callable) -> void:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(360, 120)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.add_theme_font_size_override("font_size", 40)
+	button.pressed.connect(handler)
+	parent.add_child(button)

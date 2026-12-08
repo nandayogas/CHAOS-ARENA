@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/gameplay/enemy_ai.gd" id="1_ai"]
+[ext_resource type="Script" path="res://scripts/anim_driver.gd" id="2_anim"]
+[ext_resource type="PackedScene" path="res://assets/02_MONSTERS/Mushroom.glb" id="3_model"]
+
+[sub_resource type="CapsuleShape3D" id="cap_enemy"]
+radius = 0.4
+height = 1.6
+
+[node name="Enemy" type="CharacterBody3D"]
+script = ExtResource("1_ai")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.8, 0)
+shape = SubResource("cap_enemy")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+
+[node name="Model" parent="." instance=ExtResource("3_model")]
+
+[node name="AnimDriver" type="Node" parent="."]
+script = ExtResource("2_anim")

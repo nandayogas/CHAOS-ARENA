@@ -1,6 +1,34 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://scripts/gameplay/player_controller.gd" id="1_ctrl"]
+[ext_resource type="Script" path="res://scripts/gameplay/fps_camera.gd" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/gameplay/health_system.gd" id="3_hp"]
+[ext_resource type="Script" path="res://scripts/anim_driver.gd" id="4_anim"]
+[ext_resource type="PackedScene" path="res://assets/01_CHARACTERS/Base_Character.glb" id="5_model"]
 
-[node name="Player" type="Node3D"]
-script = ExtResource("1_player")
+[sub_resource type="CapsuleShape3D" id="cap_player"]
+radius = 0.4
+height = 1.6
+
+[node name="Player" type="CharacterBody3D" groups=["player"]]
+script = ExtResource("1_ctrl")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.8, 0)
+shape = SubResource("cap_player")
+
+[node name="Model" parent="." instance=ExtResource("5_model")]
+
+[node name="AnimDriver" type="Node" parent="."]
+script = ExtResource("4_anim")
+
+[node name="CameraPivot" type="Node3D" parent="."]
+position = Vector3(0, 1.4, 0)
+script = ExtResource("2_cam")
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot"]
+position = Vector3(0, 0, 4.5)
+current = true
+
+[node name="HealthSystem" type="Node" parent="."]
+script = ExtResource("3_hp")
