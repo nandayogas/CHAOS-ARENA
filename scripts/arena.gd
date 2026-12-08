@@ -46,6 +46,22 @@ var volume_slider: HSlider
 var quality_option: OptionButton
 var game_over := false
 var boss_hooked := false
+var bar_layer: CanvasLayer
+var bars := {}
+var tracked := {}
+
+# Dekorasi tambahan dari asset. Tanpa collision agar tidak menghalangi jalan.
+const EXTRA_PROPS := [
+    ["res://assets/06_NATURE/Rock_Small_A.glb", Vector3(-4, 0, 8), 20.0, false],
+    ["res://assets/06_NATURE/Rock_Small_B.glb", Vector3(5, 0, 3), 110.0, false],
+    ["res://assets/06_NATURE/Rock_Small_Top_A.glb", Vector3(-16, 0, -4), 60.0, false],
+    ["res://assets/06_NATURE/Rock_Small_F.glb", Vector3(12, 0, -15), 0.0, false],
+    ["res://assets/06_NATURE/Rock_Small_D.glb", Vector3(-12, 0, -8), 0.0, false],
+    ["res://assets/05_ARENA/Tree_Shrub.glb", Vector3(-17, 0, 14), 0.0, false],
+    ["res://assets/07_PROPS/Bush.glb", Vector3(3, 0, -4), 0.0, false],
+    ["res://assets/07_PROPS/Bush.glb", Vector3(-7, 0, -2), 0.0, false],
+    ["res://assets/07_PROPS/Bush.glb", Vector3(16, 0, 10), 0.0, false],
+]
 
 
 func _ready() -> void:
@@ -63,6 +79,7 @@ func _process(_delta: float) -> void:
     if wave_manager != null:
         enemy_label.text = "Musuh: %d" % wave_manager.alive
     _hook_boss()
+    _update_enemies()
 
 
 # ---------- Input ----------
@@ -88,6 +105,10 @@ func _setup_input() -> void:
 func _build_hud() -> void:
     var ui := CanvasLayer.new()
     add_child(ui)
+
+    bar_layer = CanvasLayer.new()
+    bar_layer.layer = 2
+    add_child(bar_layer)
 
     hp_label = _label(ui, Vector2(20, 20), 28)
     wave_label = _label(ui, Vector2(20, 60), 28)
@@ -249,6 +270,15 @@ func _build_world() -> void:
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.ambient_light_energy = 0.8
     env.tonemap_mode = Environment.TONE_MAPPER_ACES
+    env.glow_enabled = true
+    env.glow_intensity = 0.6
+    env.glow_bloom = 0.1
+    env.fog_enabled = true
+    env.fog_density = 0.008
+    env.fog_light_color = Color(0.8, 0.86, 0.92)
+    env.adjustment_enabled = true
+    env.adjustment_saturation = 1.15
+    env.adjustment_contrast = 1.05
     var world_env := WorldEnvironment.new()
     world_env.environment = env
     add_child(world_env)
@@ -296,6 +326,8 @@ func _build_decor() -> void:
     _place(PALM_PATH, Vector3(13, 0, 13), 0.0, false)
     for pos in [Vector3(-5, 0, -16), Vector3(6, 0, 15), Vector3(-16, 0, 8)]:
         _place(BUSH_PATH, pos, 0.0, false)
+    for entry in EXTRA_PROPS:
+        _place(entry[0], entry[1], entry[2], entry[3])
 
 
 func _build_ground() -> void:
@@ -562,3 +594,96 @@ func _on_quality_selected(index: int) -> void:
 func _on_back_pressed() -> void:
     get_tree().paused = false
     get_tree().change_scene_to_file(MENU_SCENE)
+
+
+# ---------- Bar HP musuh dan efek pukulan ----------
+
+func _enemy_nodes() -> Array:
+    var nodes := []
+    nodes.append_array(get_tree().get_nodes_in_group("enemy"))
+    nodes.append_array(get_tree().get_nodes_in_group("boss"))
+    return nodes
+
+
+# Bar HP diproyeksikan dari posisi 3D ke layar. Ledakan kecil saat musuh terkena pukulan,
+# dan ledakan lebih besar saat musuh hilang.
+func _update_enemies() -> void:
+    var camera := get_viewport().get_camera_3d()
+    if camera == null:
+        return
+
+    var alive := {}
+    for node in _enemy_nodes():
+        var id: int = node.get_instance_id()
+        alive[id] = true
+        var hp: float = node.health
+        var max_hp: float = node.max_health
+        var pos: Vector3 = node.global_position
+
+        if tracked.has(id) and hp < tracked[id]["hp"]:
+            _spawn_burst(pos, Color(1.0, 0.75, 0.25), 18)
+        tracked[id] = {"hp": hp, "pos": pos}
+
+        var bar := _get_bar(id)
+        bar.max_value = max_hp
+        bar.value = hp
+        var head := pos + Vector3(0, 2.3, 0)
+        if camera.is_position_behind(head):
+            bar.visible = false
+        else:
+            bar.visible = true
+            bar.position = camera.unproject_position(head) - bar.size * 0.5
+
+    for id in tracked.keys():
+        if not alive.has(id):
+            _spawn_burst(tracked[id]["pos"], Color(1.0, 0.45, 0.15), 40)
+            tracked.erase(id)
+            if bars.has(id):
+                bars[id].queue_free()
+                bars.erase(id)
+
+
+func _get_bar(id: int) -> ProgressBar:
+    if not bars.has(id):
+        var bar := ProgressBar.new()
+        bar.custom_minimum_size = Vector2(90, 12)
+        bar.size = Vector2(90, 12)
+        bar.show_percentage = false
+        bar_layer.add_child(bar)
+        bars[id] = bar
+    return bars[id]
+
+
+func _spawn_burst(pos: Vector3, color: Color, amount: int) -> void:
+    var particles := GPUParticles3D.new()
+    particles.amount = amount
+    particles.one_shot = true
+    particles.explosiveness = 1.0
+    particles.lifetime = 0.6
+
+    var mat := ParticleProcessMaterial.new()
+    mat.direction = Vector3(0, 1, 0)
+    mat.spread = 180.0
+    mat.initial_velocity_min = 2.0
+    mat.initial_velocity_max = 5.0
+    mat.gravity = Vector3(0, -6, 0)
+    mat.scale_min = 0.6
+    mat.scale_max = 1.2
+    particles.process_material = mat
+
+    var dot := SphereMesh.new()
+    dot.radius = 0.06
+    dot.height = 0.12
+    var dot_mat := StandardMaterial3D.new()
+    dot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    dot_mat.albedo_color = color
+    dot_mat.emission_enabled = true
+    dot_mat.emission = color
+    dot_mat.emission_energy_multiplier = 3.0
+    dot.material = dot_mat
+    particles.draw_pass_1 = dot
+
+    particles.global_position = pos + Vector3(0, 1.0, 0)
+    add_child(particles)
+    particles.emitting = true
+    get_tree().create_timer(1.5).timeout.connect(particles.queue_free)
