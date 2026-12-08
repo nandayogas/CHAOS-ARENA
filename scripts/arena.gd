@@ -16,6 +16,7 @@ var wave_manager
 var hp_label: Label
 var wave_label: Label
 var enemy_label: Label
+var game_over := false
 
 
 func _ready() -> void:
@@ -117,6 +118,13 @@ func _build_hud() -> void:
 	back_button.pressed.connect(_on_back_pressed)
 	ui.add_child(back_button)
 
+	var attack_button := Button.new()
+	attack_button.text = "SERANG"
+	attack_button.position = Vector2(520, 1000)
+	attack_button.custom_minimum_size = Vector2(180, 180)
+	attack_button.pressed.connect(_on_attack_pressed)
+	ui.add_child(attack_button)
+
 	var joystick := Control.new()
 	joystick.set_script(load(JOYSTICK_SCRIPT))
 	joystick.position = Vector2(40, 980)
@@ -134,6 +142,7 @@ func _spawn_player() -> void:
 
 	var health := player.get_node("HealthSystem")
 	health.health_changed.connect(_on_player_health)
+	health.died.connect(_on_player_died)
 	_on_player_health(health.health, health.max_health)
 
 
@@ -165,8 +174,21 @@ func _on_wave_started(number: int) -> void:
 
 
 func _on_wave_completed(_number: int) -> void:
-	get_tree().create_timer(3.0).timeout.connect(wave_manager.start_next_wave)
+	if not game_over:
+		get_tree().create_timer(3.0).timeout.connect(wave_manager.start_next_wave)
 
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MENU_SCENE)
+
+
+func _on_attack_pressed() -> void:
+	if player != null and not game_over:
+		player.get_node("PlayerAttack").attack()
+
+
+func _on_player_died() -> void:
+	game_over = true
+	wave_label.text = "KALAH"
+	if player != null:
+		player.set_physics_process(false)

@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://scripts/gameplay/player_controller.gd" id="1_ctrl"]
 [ext_resource type="Script" path="res://scripts/gameplay/fps_camera.gd" id="2_cam"]
 [ext_resource type="Script" path="res://scripts/gameplay/health_system.gd" id="3_hp"]
+[ext_resource type="Script" path="res://scripts/gameplay/player_attack.gd" id="6_atk"]
 [ext_resource type="Script" path="res://scripts/anim_driver.gd" id="4_anim"]
 [ext_resource type="PackedScene" path="res://assets/01_CHARACTERS/Base_Character.glb" id="5_model"]
 
@@ -32,3 +33,6 @@ current = true
 
 [node name="HealthSystem" type="Node" parent="."]
 script = ExtResource("3_hp")
+
+[node name="PlayerAttack" type="Node" parent="."]
+script = ExtResource("6_atk")
