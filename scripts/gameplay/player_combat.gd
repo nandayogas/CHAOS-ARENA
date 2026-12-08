@@ -90,7 +90,7 @@ func _end_invulnerable() -> void:
 
 func _hit_in_front(reach: float, damage: float) -> void:
     var forward: Vector3 = -body.global_transform.basis.z
-    for enemy in get_tree().get_nodes_in_group("enemy"):
+    for enemy in _targets():
         var to_enemy: Vector3 = enemy.global_position - body.global_position
         to_enemy.y = 0.0
         if to_enemy.length() <= reach and forward.dot(to_enemy.normalized()) > FACING_THRESHOLD:
@@ -98,7 +98,7 @@ func _hit_in_front(reach: float, damage: float) -> void:
 
 
 func _hit_around(radius: float, damage: float) -> void:
-    for enemy in get_tree().get_nodes_in_group("enemy"):
+    for enemy in _targets():
         var to_enemy: Vector3 = enemy.global_position - body.global_position
         to_enemy.y = 0.0
         if to_enemy.length() <= radius:
@@ -109,3 +109,10 @@ func _play_anim(names: Array, duration: float) -> void:
     var driver = body.get_node_or_null("AnimDriver")
     if driver != null:
         driver.play_action(names, duration)
+
+
+func _targets() -> Array:
+    var all := []
+    all.append_array(get_tree().get_nodes_in_group("enemy"))
+    all.append_array(get_tree().get_nodes_in_group("boss"))
+    return all

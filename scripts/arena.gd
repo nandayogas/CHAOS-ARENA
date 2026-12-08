@@ -1,24 +1,27 @@
 extends Node3D
 
-const GROUND_PATH := "res://assets/06_NATURE/Ground_Grass.glb"
 const PLAYER_SCENE := "res://scenes/player.tscn"
+const BOSS_SCENE := "res://scenes/boss.tscn"
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const JOYSTICK_SCRIPT := "res://scripts/ui/virtual_joystick.gd"
 const WAVE_SCRIPT := "res://scripts/gameplay/wave_manager.gd"
+const PAUSE_SCRIPT := "res://scripts/ui/pause_controller.gd"
+const SETTINGS_SCRIPT := "res://scripts/ui/settings_controller.gd"
+const VICTORY_SCRIPT := "res://scripts/ui/victory_controller.gd"
 const SPAWN_POINTS := [
     Vector3(-15, 0, -15), Vector3(15, 0, -15),
     Vector3(-15, 0, 15), Vector3(15, 0, 15),
 ]
-# Setiap wave: scene musuh dan jumlah musuh yang muncul.
+# Wave biasa. Setelah wave terakhir, boss muncul otomatis.
 const WAVES := [
     {"scene": "res://scenes/enemy.tscn", "count": 3},
     {"scene": "res://scenes/enemy.tscn", "count": 5},
     {"scene": "res://scenes/enemy_elite.tscn", "count": 3},
     {"scene": "res://scenes/enemy_mini.tscn", "count": 1},
-    {"scene": "res://scenes/enemy_boss.tscn", "count": 1},
 ]
 const REWARD_COINS := 100
 const HALF := 20.0
+const GROUND_PATH := "res://assets/06_NATURE/Ground_Grass.glb"
 const WALL_PATH := "res://assets/05_ARENA/Wall.glb"
 const PILLAR_PATH := "res://assets/05_ARENA/Pillar.glb"
 const TREE_PATH := "res://assets/05_ARENA/Tree_Shrub.glb"
@@ -27,19 +30,29 @@ const BUSH_PATH := "res://assets/07_PROPS/Bush.glb"
 const ROCK_LARGE_PATH := "res://assets/06_NATURE/Rock_Large_A.glb"
 const ROCK_TALL_PATH := "res://assets/06_NATURE/Rock_Tall_D.glb"
 
-var player: Node3D
+var player
 var wave_manager
 var hp_label: Label
 var wave_label: Label
 var enemy_label: Label
 var message_label: Label
+var boss_bar: ProgressBar
+var pause_panel
+var settings_panel
+var victory_panel
+var victory_label: Label
+var volume_slider: HSlider
+var quality_option: OptionButton
 var game_over := false
+var boss_hooked := false
 
 
 func _ready() -> void:
     _setup_input()
     _build_world()
     _build_hud()
+    _build_panels()
+    _apply_saved_settings()
     _spawn_player()
     _build_waves()
     get_tree().create_timer(2.0).timeout.connect(wave_manager.start_next_wave)
@@ -48,7 +61,10 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
     if wave_manager != null:
         enemy_label.text = "Musuh: %d" % wave_manager.alive
+    _hook_boss()
 
+
+# ---------- Input ----------
 
 func _setup_input() -> void:
     var bindings := {
@@ -65,6 +81,160 @@ func _setup_input() -> void:
             ev.keycode = bindings[action]
             InputMap.action_add_event(action, ev)
 
+
+# ---------- HUD dan panel ----------
+
+func _build_hud() -> void:
+    var ui := CanvasLayer.new()
+    add_child(ui)
+
+    hp_label = _label(ui, Vector2(20, 20), 28)
+    wave_label = _label(ui, Vector2(20, 60), 28)
+    enemy_label = _label(ui, Vector2(20, 100), 28)
+
+    message_label = _label(ui, Vector2(120, 560), 48)
+    message_label.custom_minimum_size = Vector2(480, 0)
+    message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+    boss_bar = ProgressBar.new()
+    boss_bar.position = Vector2(120, 140)
+    boss_bar.custom_minimum_size = Vector2(480, 30)
+    boss_bar.show_percentage = false
+    boss_bar.visible = false
+    ui.add_child(boss_bar)
+
+    _hud_button(ui, "JEDA", Vector2(480, 20), Vector2(200, 80), _on_pause_pressed)
+    _hud_button(ui, "LOMPAT", Vector2(520, 640), Vector2(160, 120), _on_jump_pressed)
+    _hud_button(ui, "ULTI", Vector2(330, 820), Vector2(160, 160), _on_ulti_pressed)
+    _hud_button(ui, "DODGE", Vector2(520, 820), Vector2(160, 160), _on_dodge_pressed)
+    _hud_button(ui, "SKILL", Vector2(330, 1000), Vector2(160, 160), _on_skill_pressed)
+    _hud_button(ui, "SERANG", Vector2(520, 1000), Vector2(160, 160), _on_attack_pressed)
+
+    var joystick := Control.new()
+    joystick.set_script(load(JOYSTICK_SCRIPT))
+    joystick.position = Vector2(40, 980)
+    ui.add_child(joystick)
+
+
+func _build_panels() -> void:
+    # Panel di atas HUD dan tetap bisa ditekan saat game di-pause.
+    var menus := CanvasLayer.new()
+    menus.layer = 10
+    add_child(menus)
+
+    pause_panel = Control.new()
+    pause_panel.set_script(load(PAUSE_SCRIPT))
+    pause_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+    pause_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+    pause_panel.menu_scene = MENU_SCENE
+    menus.add_child(pause_panel)
+    _dim(pause_panel)
+    var pause_box := _column(pause_panel)
+    _menu_label(pause_box, "JEDA", 56)
+    _menu_button(pause_box, "LANJUT", _on_resume_pressed)
+    _menu_button(pause_box, "PENGATURAN", _on_open_settings)
+    _menu_button(pause_box, "KEMBALI", _on_back_pressed)
+
+    settings_panel = Control.new()
+    settings_panel.set_script(load(SETTINGS_SCRIPT))
+    settings_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+    settings_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+    menus.add_child(settings_panel)
+    _dim(settings_panel)
+    var settings_box := _column(settings_panel)
+    _menu_label(settings_box, "PENGATURAN", 48)
+    _menu_label(settings_box, "Volume", 32)
+    volume_slider = HSlider.new()
+    volume_slider.min_value = 0.0
+    volume_slider.max_value = 1.0
+    volume_slider.step = 0.05
+    volume_slider.custom_minimum_size = Vector2(400, 60)
+    volume_slider.value_changed.connect(_on_volume_changed)
+    settings_box.add_child(volume_slider)
+    _menu_label(settings_box, "Kualitas grafis", 32)
+    quality_option = OptionButton.new()
+    quality_option.add_item("Rendah")
+    quality_option.add_item("Sedang")
+    quality_option.add_item("Tinggi")
+    quality_option.custom_minimum_size = Vector2(400, 80)
+    quality_option.item_selected.connect(_on_quality_selected)
+    settings_box.add_child(quality_option)
+    _menu_button(settings_box, "KEMBALI", _on_close_settings)
+    settings_panel.visible = false
+
+    victory_panel = Control.new()
+    victory_panel.set_script(load(VICTORY_SCRIPT))
+    victory_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+    victory_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+    menus.add_child(victory_panel)
+    _dim(victory_panel)
+    var victory_box := _column(victory_panel)
+    victory_label = _menu_label(victory_box, "MENANG!", 56)
+    _menu_button(victory_box, "KEMBALI KE MENU", _on_back_pressed)
+
+
+func _apply_saved_settings() -> void:
+    volume_slider.set_value_no_signal(SaveData.volume)
+    quality_option.select(SaveData.quality)
+    settings_panel.set_master_volume(SaveData.volume)
+    settings_panel.set_graphics_quality(SaveData.quality)
+
+
+func _label(parent: Node, pos: Vector2, font_size: int) -> Label:
+    var label := Label.new()
+    label.position = pos
+    label.add_theme_font_size_override("font_size", font_size)
+    parent.add_child(label)
+    return label
+
+
+func _menu_label(parent: Node, text: String, font_size: int) -> Label:
+    var label := Label.new()
+    label.text = text
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    label.add_theme_font_size_override("font_size", font_size)
+    parent.add_child(label)
+    return label
+
+
+func _hud_button(parent: Node, text: String, pos: Vector2, size: Vector2, handler: Callable) -> Button:
+    var button := Button.new()
+    button.text = text
+    button.position = pos
+    button.custom_minimum_size = size
+    button.pressed.connect(handler)
+    parent.add_child(button)
+    return button
+
+
+func _menu_button(parent: Node, text: String, handler: Callable) -> Button:
+    var button := Button.new()
+    button.text = text
+    button.custom_minimum_size = Vector2(420, 110)
+    button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+    button.add_theme_font_size_override("font_size", 36)
+    button.pressed.connect(handler)
+    parent.add_child(button)
+    return button
+
+
+func _column(parent: Control) -> VBoxContainer:
+    var box := VBoxContainer.new()
+    box.set_anchors_preset(Control.PRESET_FULL_RECT)
+    box.alignment = BoxContainer.ALIGNMENT_CENTER
+    box.add_theme_constant_override("separation", 24)
+    parent.add_child(box)
+    return box
+
+
+func _dim(parent: Control) -> void:
+    var bg := ColorRect.new()
+    bg.color = Color(0, 0, 0, 0.6)
+    bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+    parent.add_child(bg)
+
+
+# ---------- Dunia dan dekorasi ----------
 
 func _build_world() -> void:
     var env := Environment.new()
@@ -104,172 +274,6 @@ func _build_world() -> void:
     nav_region.navigation_mesh = nav_mesh
     add_child(nav_region)
 
-
-func _build_hud() -> void:
-    var ui := CanvasLayer.new()
-    add_child(ui)
-
-    hp_label = Label.new()
-    hp_label.position = Vector2(20, 20)
-    ui.add_child(hp_label)
-
-    wave_label = Label.new()
-    wave_label.position = Vector2(20, 60)
-    ui.add_child(wave_label)
-
-    enemy_label = Label.new()
-    enemy_label.position = Vector2(20, 100)
-    ui.add_child(enemy_label)
-
-    message_label = Label.new()
-    message_label.position = Vector2(200, 560)
-    message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    message_label.custom_minimum_size = Vector2(320, 0)
-    message_label.add_theme_font_size_override("font_size", 48)
-    ui.add_child(message_label)
-
-    _make_button(ui, "KEMBALI", Vector2(480, 20), Vector2(200, 80), _on_back_pressed)
-    _make_button(ui, "LOMPAT", Vector2(520, 640), Vector2(160, 120), _on_jump_pressed)
-    _make_button(ui, "ULTI", Vector2(330, 820), Vector2(160, 160), _on_ulti_pressed)
-    _make_button(ui, "DODGE", Vector2(520, 820), Vector2(160, 160), _on_dodge_pressed)
-    _make_button(ui, "SKILL", Vector2(330, 1000), Vector2(160, 160), _on_skill_pressed)
-    _make_button(ui, "SERANG", Vector2(520, 1000), Vector2(160, 160), _on_attack_pressed)
-
-    var joystick := Control.new()
-    joystick.set_script(load(JOYSTICK_SCRIPT))
-    joystick.position = Vector2(40, 980)
-    ui.add_child(joystick)
-
-
-func _make_button(parent: Node, text: String, pos: Vector2, size: Vector2, handler: Callable) -> Button:
-    var button := Button.new()
-    button.text = text
-    button.position = pos
-    button.custom_minimum_size = size
-    button.pressed.connect(handler)
-    parent.add_child(button)
-    return button
-
-
-func _spawn_player() -> void:
-    var player_scene := load(PLAYER_SCENE) as PackedScene
-    if player_scene == null:
-        push_error("Scene pemain tidak ditemukan: " + PLAYER_SCENE)
-        return
-    player = player_scene.instantiate()
-
-    # Ganti model sesuai karakter yang dipilih. Animasi dicari ulang saat masuk tree.
-    var old_model: Node = player.get_node("Model")
-    player.remove_child(old_model)
-    old_model.queue_free()
-    var model_scene := load(SaveData.selected_character) as PackedScene
-    if model_scene == null:
-        push_error("Model karakter tidak ditemukan: " + SaveData.selected_character)
-        return
-    var new_model := model_scene.instantiate()
-    new_model.name = "Model"
-    player.add_child(new_model)
-
-    add_child(player)
-    player.global_position = Vector3(0, 1, 0)
-
-    var health := player.get_node("HealthSystem")
-    health.health_changed.connect(_on_player_health)
-    health.died.connect(_on_player_died)
-    _on_player_health(health.health, health.max_health)
-
-
-func _build_waves() -> void:
-    wave_manager = Node.new()
-    wave_manager.set_script(load(WAVE_SCRIPT))
-    wave_manager.enemies_per_wave = WAVES[0]["count"]
-
-    var points: Array[Node3D] = []
-    for pos in SPAWN_POINTS:
-        var marker := Node3D.new()
-        marker.position = pos
-        add_child(marker)
-        points.append(marker)
-    wave_manager.spawn_points = points
-    add_child(wave_manager)
-
-    wave_manager.wave_started.connect(_on_wave_started)
-    wave_manager.wave_completed.connect(_on_wave_completed)
-
-
-# Dipanggil sebelum wave_manager memunculkan musuh.
-# Pack menghitung total = enemies_per_wave + wave - 1, jadi dikurangi agar pas dengan count.
-func _on_wave_started(number: int) -> void:
-    var config: Dictionary = WAVES[number - 1]
-    wave_manager.enemy_scene = load(config["scene"])
-    wave_manager.enemies_per_wave = config["count"] - number + 1
-    wave_label.text = "Wave %d / %d" % [number, WAVES.size()]
-
-
-func _on_wave_completed(number: int) -> void:
-    if game_over:
-        return
-    if number >= WAVES.size():
-        _on_victory()
-    else:
-        get_tree().create_timer(3.0).timeout.connect(wave_manager.start_next_wave)
-
-
-func _on_victory() -> void:
-    game_over = true
-    SaveData.coins += REWARD_COINS
-    SaveData.unlocked_arena = max(SaveData.unlocked_arena, SaveData.selected_arena + 1)
-    SaveData.save_game()
-    message_label.text = "MENANG!\n+%d koin" % REWARD_COINS
-
-
-func _on_player_died() -> void:
-    if game_over:
-        return
-    game_over = true
-    message_label.text = "KALAH"
-    if player != null:
-        player.set_physics_process(false)
-
-
-func _on_player_health(value, maximum) -> void:
-    hp_label.text = "HP: %d / %d" % [int(value), int(maximum)]
-
-
-func _on_attack_pressed() -> void:
-    if player != null and not game_over:
-        player.get_node("PlayerCombat").attack()
-
-
-func _on_skill_pressed() -> void:
-    if player != null and not game_over:
-        player.get_node("PlayerCombat").skill()
-
-
-func _on_ulti_pressed() -> void:
-    if player != null and not game_over:
-        player.get_node("PlayerCombat").ultimate()
-
-
-func _on_dodge_pressed() -> void:
-    if player != null and not game_over:
-        player.get_node("PlayerCombat").dodge()
-
-
-# Tombol lompat: tekan action jump sebentar agar is_action_just_pressed bernilai true.
-func _on_jump_pressed() -> void:
-    if game_over:
-        return
-    Input.action_press("jump")
-    get_tree().create_timer(0.1).timeout.connect(func(): Input.action_release("jump"))
-
-
-func _on_back_pressed() -> void:
-    get_tree().change_scene_to_file(MENU_SCENE)
-
-
-# ---------- Dekorasi dari asset ----------
-# Ukuran tiap asset dibaca dari modelnya sendiri, jadi jarak penempatan menyesuaikan.
 
 func _build_decor() -> void:
     _build_ground()
@@ -314,9 +318,7 @@ func _build_walls() -> void:
         _place(WALL_PATH, Vector3(HALF, 0, t), 90.0, true)
 
 
-# Menempatkan asset: pusat horizontal di pos, dasar menyentuh lantai.
-# Jika collide = true, dibuat StaticBody3D dengan kotak sebesar asset.
-# Mengembalikan ukuran asset di ruangnya sendiri.
+# Pusat horizontal di pos, dasar menyentuh lantai. collide = true membuat StaticBody3D sebesar asset.
 func _place(path: String, pos: Vector3, yaw: float, collide: bool) -> Vector3:
     var piece := _instance(path)
     if piece == null:
@@ -341,7 +343,6 @@ func _place(path: String, pos: Vector3, yaw: float, collide: bool) -> Vector3:
     return box.size
 
 
-# Mengukur ukuran asset tanpa meninggalkan sisa di scene.
 func _measure(path: String) -> Vector3:
     var piece := _instance(path)
     if piece == null:
@@ -380,3 +381,176 @@ func _mesh_instances(node: Node) -> Array:
     for child in node.get_children():
         found.append_array(_mesh_instances(child))
     return found
+
+
+# ---------- Pemain dan wave ----------
+
+func _spawn_player() -> void:
+    var player_scene := load(PLAYER_SCENE) as PackedScene
+    if player_scene == null:
+        push_error("Scene pemain tidak ditemukan: " + PLAYER_SCENE)
+        return
+    player = player_scene.instantiate()
+
+    var old_model: Node = player.get_node("Model")
+    player.remove_child(old_model)
+    old_model.queue_free()
+    var model_scene := load(SaveData.selected_character) as PackedScene
+    if model_scene == null:
+        push_error("Model karakter tidak ditemukan: " + SaveData.selected_character)
+        return
+    var new_model := model_scene.instantiate()
+    new_model.name = "Model"
+    player.add_child(new_model)
+
+    add_child(player)
+    player.global_position = Vector3(0, 1, 0)
+
+    var health = player.get_node("HealthSystem")
+    health.health_changed.connect(_on_player_health)
+    health.died.connect(_on_player_died)
+    _on_player_health(health.health, health.max_health)
+
+
+func _build_waves() -> void:
+    wave_manager = Node.new()
+    wave_manager.set_script(load(WAVE_SCRIPT))
+    wave_manager.total_waves = WAVES.size()
+    wave_manager.boss_scene = load(BOSS_SCENE)
+    wave_manager.enemies_per_wave = WAVES[0]["count"]
+
+    var points: Array[Node3D] = []
+    for pos in SPAWN_POINTS:
+        var marker := Node3D.new()
+        marker.position = pos
+        add_child(marker)
+        points.append(marker)
+    wave_manager.spawn_points = points
+    add_child(wave_manager)
+
+    wave_manager.wave_started.connect(_on_wave_started)
+    wave_manager.wave_completed.connect(_on_wave_completed)
+    wave_manager.all_waves_completed.connect(_on_victory)
+
+
+# Dipanggil sebelum musuh muncul. Pack menghitung jumlah = enemies_per_wave + wave - 1.
+func _on_wave_started(number: int) -> void:
+    var config: Dictionary = WAVES[number - 1]
+    wave_manager.enemy_scene = load(config["scene"])
+    wave_manager.enemies_per_wave = config["count"] - number + 1
+    wave_label.text = "Wave %d / %d" % [number, WAVES.size()]
+
+
+func _on_wave_completed(_number: int) -> void:
+    if game_over:
+        return
+    # Setelah wave terakhir, start_next_wave memunculkan boss.
+    get_tree().create_timer(3.0).timeout.connect(wave_manager.start_next_wave)
+
+
+func _hook_boss() -> void:
+    if boss_hooked:
+        return
+    var boss = get_tree().get_first_node_in_group("boss")
+    if boss == null:
+        return
+    boss_hooked = true
+    wave_label.text = "BOSS"
+    boss_bar.visible = true
+    boss.health_changed.connect(_on_boss_health)
+    _on_boss_health(boss.health, boss.max_health)
+
+
+func _on_boss_health(value, maximum) -> void:
+    boss_bar.max_value = maximum
+    boss_bar.value = value
+
+
+func _on_victory() -> void:
+    if game_over:
+        return
+    game_over = true
+    SaveData.coins += REWARD_COINS
+    SaveData.unlocked_arena = max(SaveData.unlocked_arena, SaveData.selected_arena + 1)
+    SaveData.save_game()
+    victory_label.text = "MENANG!\n+%d koin" % REWARD_COINS
+    victory_panel.show_victory()
+
+
+func _on_player_died() -> void:
+    if game_over:
+        return
+    game_over = true
+    message_label.text = "KALAH"
+    if player != null:
+        player.set_physics_process(false)
+
+
+func _on_player_health(value, maximum) -> void:
+    hp_label.text = "HP: %d / %d" % [int(value), int(maximum)]
+
+
+# ---------- Tombol ----------
+
+func _on_attack_pressed() -> void:
+    if player != null and not game_over:
+        player.get_node("PlayerCombat").attack()
+
+
+func _on_skill_pressed() -> void:
+    if player != null and not game_over:
+        player.get_node("PlayerCombat").skill()
+
+
+func _on_ulti_pressed() -> void:
+    if player != null and not game_over:
+        player.get_node("PlayerCombat").ultimate()
+
+
+func _on_dodge_pressed() -> void:
+    if player != null and not game_over:
+        player.get_node("PlayerCombat").dodge()
+
+
+func _on_jump_pressed() -> void:
+    if game_over:
+        return
+    Input.action_press("jump")
+    get_tree().create_timer(0.1).timeout.connect(func(): Input.action_release("jump"))
+
+
+func _on_pause_pressed() -> void:
+    if game_over:
+        return
+    pause_panel.pause_game()
+
+
+func _on_resume_pressed() -> void:
+    pause_panel.resume_game()
+
+
+func _on_open_settings() -> void:
+    pause_panel.visible = false
+    settings_panel.visible = true
+
+
+func _on_close_settings() -> void:
+    settings_panel.visible = false
+    pause_panel.visible = true
+
+
+func _on_volume_changed(value: float) -> void:
+    SaveData.volume = value
+    settings_panel.set_master_volume(value)
+    SaveData.save_game()
+
+
+func _on_quality_selected(index: int) -> void:
+    SaveData.quality = index
+    settings_panel.set_graphics_quality(index)
+    SaveData.save_game()
+
+
+func _on_back_pressed() -> void:
+    get_tree().paused = false
+    get_tree().change_scene_to_file(MENU_SCENE)

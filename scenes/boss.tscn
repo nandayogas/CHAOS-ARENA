@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/gameplay/enemy_ai.gd" id="1_ai"]
+[ext_resource type="Script" path="res://scripts/gameplay/boss_controller.gd" id="1_boss"]
 [ext_resource type="Script" path="res://scripts/anim_driver.gd" id="2_anim"]
 [ext_resource type="PackedScene" path="res://assets/03_CREATURES/Skeleton_Minion.glb" id="3_model"]
 
@@ -8,12 +8,12 @@
 radius = 0.6
 height = 2.2
 
-[node name="EnemyBoss" type="CharacterBody3D" groups=["enemy"]]
-script = ExtResource("1_ai")
-max_health = 700.0
-damage = 25.0
-speed = 2.4
-attack_distance = 2.4
+[node name="Boss" type="CharacterBody3D" groups=["boss"]]
+script = ExtResource("1_boss")
+max_health = 1000.0
+move_speed = 2.0
+attack_distance = 2.5
+attack_damage = 20.0
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 position = Vector3(0, 1.1, 0)
