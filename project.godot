@@ -1,0 +1,21 @@
+; Engine configuration file.
+; It's best edited using the editor UNLESS YOU KNOW WHAT YOU ARE DOING.
+
+config_version=5
+
+[application]
+
+config/name="CHAOS ARENA"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/stretch/mode="canvas_items"
+window/handheld/orientation=1
+
+[rendering]
+
+renderer/rendering_method="mobile"

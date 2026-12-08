@@ -1,0 +1,13 @@
+# Asset besar, disalin manual dari HP
+assets/**
+!assets/.gitkeep
+
+# Cache dan build Godot
+.godot/
+*.apk
+*.aab
+
+# File mentah dan hasil viewer
+*.zip
+viewer_*.html
+animasi.txt
