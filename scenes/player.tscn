@@ -24,11 +24,13 @@ shape = SubResource("cap_player")
 script = ExtResource("4_anim")
 
 [node name="CameraPivot" type="Node3D" parent="."]
-position = Vector3(0, 1.4, 0)
+position = Vector3(0, 1.6, 0)
+rotation = Vector3(-0.26, 0, 0)
 script = ExtResource("2_cam")
 
 [node name="Camera3D" type="Camera3D" parent="CameraPivot"]
-position = Vector3(0, 0, 4.5)
+position = Vector3(0, 0, 8.0)
+fov = 60.0
 current = true
 
 [node name="HealthSystem" type="Node" parent="."]

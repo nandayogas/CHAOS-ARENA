@@ -21,6 +21,7 @@ const WAVES := [
 ]
 const REWARD_COINS := 100
 const HALF := 20.0
+const SKY_PATH := "res://assets/09_HDRI/Kloofendal_48d_Partly_Cloudy_Pure_Sky.hdr"
 const GROUND_PATH := "res://assets/06_NATURE/Ground_Grass.glb"
 const WALL_PATH := "res://assets/05_ARENA/Wall.glb"
 const PILLAR_PATH := "res://assets/05_ARENA/Pillar.glb"
@@ -237,19 +238,26 @@ func _dim(parent: Control) -> void:
 # ---------- Dunia dan dekorasi ----------
 
 func _build_world() -> void:
+    var sky_material := PanoramaSkyMaterial.new()
+    sky_material.panorama = load(SKY_PATH) as Texture2D
+    var sky := Sky.new()
+    sky.sky_material = sky_material
+
     var env := Environment.new()
-    env.background_mode = Environment.BG_COLOR
-    env.background_color = Color(0.55, 0.7, 0.85)
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(1, 1, 1)
-    env.ambient_light_energy = 0.7
+    env.background_mode = Environment.BG_SKY
+    env.sky = sky
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    env.ambient_light_energy = 0.8
+    env.tonemap_mode = Environment.TONE_MAPPER_ACES
     var world_env := WorldEnvironment.new()
     world_env.environment = env
     add_child(world_env)
 
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-50, 30, 0)
+    sun.light_energy = 1.2
     sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 60.0
     add_child(sun)
 
     _build_decor()
