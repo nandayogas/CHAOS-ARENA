@@ -46,6 +46,11 @@ var volume_slider: HSlider
 var quality_option: OptionButton
 var game_over := false
 var boss_hooked := false
+var hp_bar: ProgressBar
+var boss_panel: VBoxContainer
+var combo_label: Label
+var combo_count := 0
+var combo_timer := 0.0
 var bar_layer: CanvasLayer
 var bars := {}
 var tracked := {}
@@ -75,11 +80,16 @@ func _ready() -> void:
     get_tree().create_timer(2.0).timeout.connect(wave_manager.start_next_wave)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     if wave_manager != null:
         enemy_label.text = "Musuh: %d" % wave_manager.alive
     _hook_boss()
     _update_enemies()
+    if combo_timer > 0.0:
+        combo_timer -= delta
+        if combo_timer <= 0.0:
+            combo_count = 0
+            _refresh_combo()
 
 
 # ---------- Input ----------
@@ -110,32 +120,67 @@ func _build_hud() -> void:
     bar_layer.layer = 2
     add_child(bar_layer)
 
-    hp_label = _label(ui, Vector2(20, 20), 28)
-    wave_label = _label(ui, Vector2(20, 60), 28)
-    enemy_label = _label(ui, Vector2(20, 100), 28)
+    # Kiri atas: HP dan info wave
+    var top_left := HudKit.panel(Color(0.08, 0.1, 0.14, 0.78), 18)
+    top_left.position = Vector2(16, 16)
+    top_left.custom_minimum_size = Vector2(440, 0)
+    ui.add_child(top_left)
+    var tl_box := VBoxContainer.new()
+    tl_box.add_theme_constant_override("separation", 6)
+    top_left.add_child(tl_box)
+    hp_bar = HudKit.bar(Color(0.9, 0.22, 0.22), Vector2(400, 34))
+    tl_box.add_child(hp_bar)
+    hp_label = HudKit.label("HP", 24, Color.WHITE)
+    tl_box.add_child(hp_label)
+    wave_label = HudKit.label("Wave", 26, Color(1.0, 0.85, 0.3))
+    tl_box.add_child(wave_label)
+    enemy_label = HudKit.label("Musuh", 22, Color(0.85, 0.9, 1.0))
+    tl_box.add_child(enemy_label)
 
-    message_label = _label(ui, Vector2(120, 560), 48)
+    # Kanan atas: pause
+    _hud_round(ui, "II", 84, Vector2(620, 16), Color(0.2, 0.25, 0.32), _on_pause_pressed)
+
+    # Atas tengah: bar HP boss, hanya muncul saat boss hadir
+    boss_panel = VBoxContainer.new()
+    boss_panel.position = Vector2(120, 130)
+    boss_panel.custom_minimum_size = Vector2(480, 0)
+    boss_panel.visible = false
+    ui.add_child(boss_panel)
+    boss_panel.add_child(HudKit.label("BOSS", 26, Color(1, 0.9, 0.9)))
+    boss_bar = HudKit.bar(Color(0.8, 0.15, 0.15), Vector2(480, 26))
+    boss_panel.add_child(boss_bar)
+
+    # Combo
+    combo_label = HudKit.label("", 64, Color(1.0, 0.85, 0.2))
+    combo_label.position = Vector2(300, 300)
+    combo_label.visible = false
+    ui.add_child(combo_label)
+
+    message_label = HudKit.label("", 48, Color.WHITE)
+    message_label.position = Vector2(120, 560)
     message_label.custom_minimum_size = Vector2(480, 0)
     message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    ui.add_child(message_label)
 
-    boss_bar = ProgressBar.new()
-    boss_bar.position = Vector2(120, 140)
-    boss_bar.custom_minimum_size = Vector2(480, 30)
-    boss_bar.show_percentage = false
-    boss_bar.visible = false
-    ui.add_child(boss_bar)
-
-    _hud_button(ui, "JEDA", Vector2(480, 20), Vector2(200, 80), _on_pause_pressed)
-    _hud_button(ui, "LOMPAT", Vector2(520, 640), Vector2(160, 120), _on_jump_pressed)
-    _hud_button(ui, "ULTI", Vector2(330, 820), Vector2(160, 160), _on_ulti_pressed)
-    _hud_button(ui, "DODGE", Vector2(520, 820), Vector2(160, 160), _on_dodge_pressed)
-    _hud_button(ui, "SKILL", Vector2(330, 1000), Vector2(160, 160), _on_skill_pressed)
-    _hud_button(ui, "SERANG", Vector2(520, 1000), Vector2(160, 160), _on_attack_pressed)
+    # Tombol aksi: lingkaran besar di kanan bawah
+    _hud_round(ui, "SERANG", 200, Vector2(504, 1040), Color(0.85, 0.3, 0.2), _on_attack_pressed)
+    _hud_round(ui, "SKILL", 150, Vector2(334, 1065), Color(0.25, 0.5, 0.95), _on_skill_pressed)
+    _hud_round(ui, "ULTI", 150, Vector2(334, 880), Color(0.6, 0.3, 0.9), _on_ulti_pressed)
+    _hud_round(ui, "DODGE", 120, Vector2(584, 900), Color(0.3, 0.7, 0.5), _on_dodge_pressed)
+    _hud_round(ui, "LOMPAT", 120, Vector2(584, 760), Color(0.95, 0.7, 0.2), _on_jump_pressed)
 
     var joystick := Control.new()
     joystick.set_script(load(JOYSTICK_SCRIPT))
     joystick.position = Vector2(40, 980)
     ui.add_child(joystick)
+
+
+func _hud_round(parent: Node, text: String, diameter: float, pos: Vector2, color: Color, handler: Callable) -> Button:
+    var button := HudKit.round_button(text, diameter, color)
+    button.position = pos
+    button.pressed.connect(handler)
+    parent.add_child(button)
+    return button
 
 
 func _build_panels() -> void:
@@ -496,7 +541,7 @@ func _hook_boss() -> void:
         return
     boss_hooked = true
     wave_label.text = "BOSS"
-    boss_bar.visible = true
+    boss_panel.visible = true
     boss.health_changed.connect(_on_boss_health)
     _on_boss_health(boss.health, boss.max_health)
 
@@ -527,7 +572,9 @@ func _on_player_died() -> void:
 
 
 func _on_player_health(value, maximum) -> void:
-    hp_label.text = "HP: %d / %d" % [int(value), int(maximum)]
+    hp_bar.max_value = maximum
+    hp_bar.value = value
+    hp_label.text = "%d / %d" % [int(value), int(maximum)]
 
 
 # ---------- Tombol ----------
@@ -622,6 +669,7 @@ func _update_enemies() -> void:
 
         if tracked.has(id) and hp < tracked[id]["hp"]:
             _spawn_burst(pos, Color(1.0, 0.75, 0.25), 18)
+            _register_hit(tracked[id]["hp"] - hp, pos + Vector3(0, 2.3, 0), camera)
         tracked[id] = {"hp": hp, "pos": pos}
 
         var bar := _get_bar(id)
@@ -687,3 +735,26 @@ func _spawn_burst(pos: Vector3, color: Color, amount: int) -> void:
     add_child(particles)
     particles.emitting = true
     get_tree().create_timer(1.5).timeout.connect(particles.queue_free)
+
+
+# ---------- Combo dan angka damage ----------
+
+func _register_hit(damage: float, head: Vector3, camera: Camera3D) -> void:
+    combo_count += 1
+    combo_timer = 2.0
+    _refresh_combo()
+    if camera.is_position_behind(head):
+        return
+    var label := HudKit.label("-%d" % int(round(damage)), 34, Color(1.0, 0.95, 0.5))
+    label.position = camera.unproject_position(head) + Vector2(randf_range(-20.0, 20.0), 0.0)
+    bar_layer.add_child(label)
+    var tween := create_tween()
+    tween.tween_property(label, "position:y", label.position.y - 70.0, 0.8)
+    tween.parallel().tween_property(label, "modulate:a", 0.0, 0.8)
+    tween.tween_callback(label.queue_free)
+
+
+func _refresh_combo() -> void:
+    combo_label.visible = combo_count >= 2
+    if combo_count >= 2:
+        combo_label.text = "%d COMBO!" % combo_count
