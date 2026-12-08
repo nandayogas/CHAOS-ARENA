@@ -2,7 +2,7 @@ extends "res://scripts/ui/menu_controller.gd"
 
 
 func _ready() -> void:
-	game_scene = "res://scenes/arena.tscn"
+	game_scene = "res://scenes/character_select.tscn"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
 	var bg := ColorRect.new()

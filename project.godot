@@ -19,3 +19,7 @@ window/handheld/orientation=1
 [rendering]
 
 renderer/rendering_method="mobile"
+
+[autoload]
+
+SaveData="*res://scripts/save_data.gd"
